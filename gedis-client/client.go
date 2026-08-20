@@ -75,27 +75,60 @@ func (c *Client) doCommand(args ...string) (interface{}, error) {
 		}
 		return strconv.ParseInt(line[:len(line)-2], 10, 64)
 	case '$':
+		return c.readBulkStringBody()
+	case '*':
 		line, err := c.reader.ReadString('\n')
 		if err != nil {
 			return nil, err
 		}
-		length, _ := strconv.Atoi(line[:len(line)-2])
-		if length < 0 {
-			return nil, nil
-		}
-		buf := make([]byte, length)
-		_, err = io.ReadFull(c.reader, buf)
-		if err != nil {
-			return nil, err
+		count, err := strconv.Atoi(line[:len(line)-2])
+		if err != nil || count < 0 {
+			return nil, errors.New("invalid array length")
 		}
 
-		if _, err = c.reader.Discard(2); err != nil {
-			return nil, err
+		items := make([]string, 0, count)
+		for i := 0; i < count; i++ {
+			prefix, err := c.reader.ReadByte()
+			if err != nil {
+				return nil, err
+			}
+			if prefix != '$' {
+				return nil, fmt.Errorf("expected '$', got '%c'", prefix)
+			}
+			item, err := c.readBulkStringBody()
+			if err != nil {
+				return nil, err
+			}
+			str, _ := item.(string)
+			items = append(items, str)
 		}
-		return string(buf), nil
+		return items, nil
 	default:
 		return nil, fmt.Errorf("unexpected response prefix: %c", resp)
 	}
+}
+
+// readBulkStringBody reads a bulk string's length line and payload, assuming
+// the leading '$' prefix byte has already been consumed by the caller. It
+// returns a nil interface{} for the RESP null bulk string ($-1).
+func (c *Client) readBulkStringBody() (interface{}, error) {
+	line, err := c.reader.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	length, _ := strconv.Atoi(line[:len(line)-2])
+	if length < 0 {
+		return nil, nil
+	}
+	buf := make([]byte, length)
+	if _, err := io.ReadFull(c.reader, buf); err != nil {
+		return nil, err
+	}
+
+	if _, err := c.reader.Discard(2); err != nil {
+		return nil, err
+	}
+	return string(buf), nil
 }
 
 func (c *Client) Ping() (string, error) {
@@ -193,15 +226,15 @@ func (c *Client) TTL(key string) (time.Duration, error) {
 }
 
 func (c *Client) Keys() ([]string, error) {
-	keys, err := c.doCommand("KEYS")
+	resp, err := c.doCommand("KEYS")
 	if err != nil {
-		return []string{""}, err
+		return nil, err
 	}
-	result := make([]string, len(keys.([]string)))
-	for i, key := range keys.([]string) {
-		result[i] = fmt.Sprintf("%d) \"%s\"", i+1, key)
+	keys, ok := resp.([]string)
+	if !ok {
+		return nil, ErrInvalidType
 	}
-	return result, nil
+	return keys, nil
 }
 
 func (c *Client) FlushDB() (string, error) {

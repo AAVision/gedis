@@ -3,16 +3,13 @@ package main
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 func handleConnection(conn net.Conn, store *Store) {
@@ -38,69 +35,9 @@ func handleConnection(conn net.Conn, store *Store) {
 		cmd := strings.ToUpper(args[0])
 		args = args[1:]
 
-		switch cmd {
-		case "PING":
-			writeSimpleString(writer, "PONG")
-		case "SET":
-			if len(args) < 2 {
-				writeError(writer, "ERR wrong number of arguments")
-				break
-			}
-			store.Set(args[0], args[1])
-			writeSimpleString(writer, "OK")
-		case "GET":
-			if len(args) != 1 {
-				writeError(writer, "ERR wrong number of arguments")
-				break
-			}
-
-			if value, exists := store.Get(args[0]); exists {
-				writeBulkString(writer, fmt.Sprintf("%v", value))
-			} else {
-				writeNull(writer)
-			}
-		case "SETEX":
-			if len(args) != 3 {
-				writeError(writer, "ERR wrong number of arguments")
-				break
-			}
-			secs, err := strconv.Atoi(args[1])
-			if err != nil || secs <= 0 {
-				writeError(writer, "ERR invalid expire time")
-				break
-			}
-			store.SetEx(args[0], args[2], time.Duration(secs)*time.Second)
-			writeSimpleString(writer, "OK")
-		case "DEL":
-			if len(args) < 1 {
-				writeError(writer, "ERR wrong number of arguments")
-				break
-			}
-			count := store.Del(args...)
-			writeInteger(writer, int64(count))
-		case "EXPIRE":
-			if len(args) != 2 {
-				writeError(writer, "ERR wrong number of arguments")
-				break
-			}
-			secs, err := strconv.Atoi(args[1])
-			if err != nil || secs <= 0 {
-				writeError(writer, "ERR invalid expire time")
-				break
-			}
-			if store.Expire(args[0], time.Duration(secs)*time.Second) {
-				writeInteger(writer, 1)
-			} else {
-				writeInteger(writer, 0)
-			}
-		case "TTL":
-			if len(args) != 1 {
-				writeError(writer, "ERR wrong number of arguments")
-				break
-			}
-			ttl := store.TTL(args[0])
-			writeInteger(writer, int64(ttl.Seconds()))
-		default:
+		if handler, ok := commandHandlers[cmd]; ok {
+			handler(store, writer, args)
+		} else {
 			writeError(writer, "ERR unknown command")
 		}
 
