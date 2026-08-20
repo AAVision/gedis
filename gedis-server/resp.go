@@ -107,3 +107,10 @@ func writeBulkString(w io.Writer, s string) {
 func writeNull(w io.Writer) {
 	w.Write([]byte("$-1\r\n"))
 }
+
+func writeArray(w io.Writer, items []string) {
+	w.Write([]byte("*" + strconv.Itoa(len(items)) + "\r\n"))
+	for _, item := range items {
+		writeBulkString(w, item)
+	}
+}

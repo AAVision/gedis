@@ -156,8 +156,8 @@ func (s *Store) Keys() []string {
 }
 
 func (s *Store) FlushDB() {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	s.data = make(map[string]Value)
 	s.expiry = make(map[string]time.Time)

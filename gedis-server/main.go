@@ -100,6 +100,19 @@ func handleConnection(conn net.Conn, store *Store) {
 			}
 			ttl := store.TTL(args[0])
 			writeInteger(writer, int64(ttl.Seconds()))
+		case "KEYS":
+			if len(args) != 0 {
+				writeError(writer, "ERR wrong number of arguments")
+				break
+			}
+			writeArray(writer, store.Keys())
+		case "FLUSHDB":
+			if len(args) != 0 {
+				writeError(writer, "ERR wrong number of arguments")
+				break
+			}
+			store.FlushDB()
+			writeSimpleString(writer, "OK")
 		default:
 			writeError(writer, "ERR unknown command")
 		}
